@@ -9,6 +9,9 @@ include:
   - "*.env"
 python:
   requirements_txt: requirements.txt
+  # The requirements are already fully pinned (exported from uv.lock); re-locking
+  # them here would resolve for the host OS instead of the Linux image
+  lock_packages: false
 docker:
   env:
     - ENV_NAME=local

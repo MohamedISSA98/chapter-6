@@ -1,28 +1,39 @@
 # Design a Machine Learning System (From Scratch) Chapter 6
 ## Getting Started
 
+This project uses [uv](https://docs.astral.sh/uv/) to manage the virtual environments and dependencies. There are two uv projects, each with its own `pyproject.toml` and `uv.lock`: `bentoml` and `evidently/kubeflow-pipeline`.
+
+Install uv if you don't already have it:
+```
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
 ### BentoML
-Setup a virtual envrionment by running
+The two services pin different MLflow versions, so each one has its own dependency group. Only one group is installed in `.venv` at a time.
 
-```
-python3.10 -m venv myvenv
-source myvenv/bin/activate
-```
-
-Install BentoML by running
-```
-pip install bentoml==1.1.10
-```
 To Run the BentoML service in local run the following commands
+
+For the service without data drift detection
 ```
 cd bentoml
-bentoml build -f bento/bentofile.yaml # For service without data drift detection
-bentoml build -f bento/bentofile_with_drift_detection.yaml # For service with data drift detection
-
+uv sync
+uv run bentoml build -f bento/bentofile.yaml
+```
+For the service with data drift detection
+```
+cd bentoml
+uv sync --no-group service --group drift
+uv run --no-sync bentoml build -f bento/bentofile_with_drift.yaml
+```
+The bento images install `requirements.txt` / `requirements_with_drift.txt`, which are exported from `uv.lock`. Don't edit them by hand: after changing dependencies in `pyproject.toml`, regenerate them by running
+```
+uv lock
+uv export --no-hashes -o requirements.txt
+uv export --no-hashes --no-group service --group drift -o requirements_with_drift.txt
 ```
 Once Bento is built please containerize it by running
 ```
-bentoml containerize income_classifier_service:<tag_id>
+uv run --no-sync bentoml containerize income_classifier_service:<tag_id>
 ```
 Before running the BentoML service locally please run the following port-forward commands
 ```
@@ -40,7 +51,46 @@ docker run --rm -p 3000:3000 income_classifier_service:<tag_id>
 ```
 **Before building Bento for Production please change the ENV variable in bentofile.yaml to production**
 
+### Yatai
+Yatai needs Postgres and S3 storage. `bentoml/yatai/dependencies.yaml` runs both in the `yatai-system` namespace. Run these commands in bash.
+
+Create the namespace and the credentials (once only, because the database keeps the first password)
+```
+kubectl create ns yatai-system
+PG=$(openssl rand -hex 16); SK=$(openssl rand -hex 20)
+kubectl create secret generic yatai-deps -n yatai-system \
+  --from-literal=pg_password="$PG" \
+  --from-literal=s3_access_key=yatai \
+  --from-literal=s3_secret_key="$SK" \
+  --from-literal=s3.json='{"identities":[{"name":"yatai","credentials":[{"accessKey":"yatai","secretKey":"'"$SK"'"}],"actions":["Admin","Read","Write","List","Tagging"]}]}'
+```
+Install the dependencies and Yatai
+```
+kubectl apply -f bentoml/yatai/dependencies.yaml
+helm repo add bentoml https://bentoml.github.io/helm-charts
+helm repo update bentoml
+helm install yatai-test bentoml/yatai --version 1.1.13 -n yatai-system -f bentoml/yatai/values.yaml
+```
+Print the link for creating the admin account
+```
+TOKEN=$(kubectl get secret yatai-test-env -n yatai-system -o jsonpath="{.data.YATAI_INITIALIZATION_TOKEN}" | base64 --decode)
+echo "http://localhost/setup?token=$TOKEN"
+```
+Create an API token in the Yatai UI, then log in and push a bento from the `bentoml` directory
+```
+uv run --no-sync bentoml yatai login --endpoint http://localhost --api-token <token>
+uv run --no-sync bentoml push income_classifier_service:<tag_id>
+```
+
 ### Evidently
+
+Build and run the Evidently UI. The volume keeps the projects and reports.
+```
+docker build -t <docker-username>/evidently-ui:0.5.0 evidently/ui
+docker run -d --name evidently-ui -p 8000:8000 -v evidently-workspace:/app/workspace <docker-username>/evidently-ui:0.5.0
+```
+When it runs this way it is already on localhost:8000, so skip the port-forward below, which is for Evidently running in Kubernetes.
+The Evidently scripts and the Kubeflow pipeline share the environment in `evidently/kubeflow-pipeline`, which `uv run` creates on first use.
 
 port forward to evidently service before running the command
 ```
@@ -49,20 +99,21 @@ kubectl port-forward svc/evidently-service-internal 8000:8000 -n evidently
 Creat a remote project by running the following command
 ```
 cd evidently
-python scripts/create_remote_project.py
+uv run --project kubeflow-pipeline python scripts/create_remote_project.py
 ```
 Can build a dashboard in the remote workspace for the incom-classifier project by running the following command
 ```
 cd evidently
-python scripts/build_evidently_dashboard.py
+uv run --project kubeflow-pipeline python scripts/build_evidently_dashboard.py
 ```
 Once done can setup compile the Kubeflow pipeline by running the following command
 ```
 cd evidently/kubeflow-pipeline
-python inference_pipeline.py
+uv run python inference_pipeline.py
 ```
 Can run the pipeline by uploading the pipeline yaml file to Kubeflow pipeline UI. Can you the makefile to build and push docker images. THe command to build and push the docker image for data-drift is
 ```
 make build-detect-drift
 make push-detect-drift
 ```
+The component images install the dependencies pinned in `pyproject.toml` / `uv.lock` with uv, so run `uv lock` after changing dependencies and before building.
