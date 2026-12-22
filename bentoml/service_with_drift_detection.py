@@ -6,7 +6,6 @@ from typing import Any, Dict
 from typing import Optional
 from src.data_mapper import InputMapper, OutputMapper
 from data_drift import MonitoringService
-import pickle
 from dotenv import dotenv_values
 import os
 from minio import Minio
@@ -15,9 +14,8 @@ import pandas as pd
 from evidently.ui.remote import RemoteWorkspace
 from evidently_reports import data_drift_report
 
-income_clf_runner = bentoml.mlflow.get(
-    "random-forest-classifier:latest"
-).to_runner()  # A
+income_clf_model = bentoml.mlflow.get("random-forest-classifier:latest")
+income_clf_runner = income_clf_model.to_runner()  # A
 full_input_spec = JSON(pydantic_model=IncomeClassifierUsers)
 svc = bentoml.Service(
     "income_classifier_service",
@@ -42,7 +40,6 @@ def download_file_from_minio(
 @svc.on_startup
 async def initialise(context: bentoml.Context):
     from src.feature_store import DataStore
-    from mlflow.tracking import MlflowClient
     import mlflow
 
     config = dotenv_values(ENV_FILE_NAME)  # C
@@ -50,18 +47,9 @@ async def initialise(context: bentoml.Context):
     os.environ["FEAST_S3_ENDPOINT_URL"] = config["FEAST_S3_ENDPOINT_URL"]
     os.environ["AWS_ENDPOINT_URL"] = config["FEAST_S3_ENDPOINT_URL"]
 
-    mlflow_client = MlflowClient(config["MLFLOW_HOST"])  # D
-    mlflow.set_tracking_uri(config["MLFLOW_HOST"])
-    for model in mlflow_client.search_model_versions(
-        f"name='{config['MLFLOW_MODEL_NAME']}'"
-    ):
-        if model.current_stage == config["MLFLOW_MODEL_STAGE"]:
-            model_run_id = model.run_id
-    mlflow.artifacts.download_artifacts(
-        f"runs:/{model_run_id}/column_list.pkl", dst_path="column_list"
-    )  # E
-    with open("column_list/column_list.pkl", "rb") as f:
-        col_list = pickle.load(f)
+    mlflow.set_tracking_uri(config["MLFLOW_HOST"])  # D
+    # Imported together with the model by scripts/download_model.py
+    col_list = income_clf_model.custom_objects["column_list"]  # E
     feature_store = DataStore(
         config["MINIO_HOST"],
         config["MINIO_ACCESS_KEY"],
@@ -84,7 +72,8 @@ async def initialise(context: bentoml.Context):
         "occupation:Education",
         "occupation:Occupation",
     ]
-    run = mlflow.get_run(model_run_id)
+    # The run that trained the packaged model, not whatever is in Production now
+    run = mlflow.get_run(income_clf_model.info.metadata["mlflow_run_id"])
     dataset_source = None
 
     for dataset_input in run.inputs.dataset_inputs:

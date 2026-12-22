@@ -5,13 +5,11 @@ from bentoml.io import JSON
 from typing import Any, Dict
 from src.data_mapper import InputMapper, OutputMapper
 
-import pickle
 from dotenv import dotenv_values
 import os
 
-income_clf_runner = bentoml.mlflow.get(
-    "random-forest-classifier:latest"
-).to_runner()  # A
+income_clf_model = bentoml.mlflow.get("random-forest-classifier:latest")
+income_clf_runner = income_clf_model.to_runner()  # A
 full_input_spec = JSON(pydantic_model=IncomeClassifierUsers)
 svc = bentoml.Service(
     "income_classifier_service",
@@ -22,25 +20,13 @@ svc = bentoml.Service(
 @svc.on_startup
 async def initialise(context: bentoml.Context):
     from src.feature_store import DataStore
-    from mlflow.tracking import MlflowClient
-    import mlflow
 
     config = dotenv_values(ENV_FILE_NAME)  # C
     os.environ["FEAST_S3_ENDPOINT_URL"] = config["FEAST_S3_ENDPOINT_URL"]
     os.environ["AWS_ENDPOINT_URL"] = config["FEAST_S3_ENDPOINT_URL"]
 
-    mlflow_client = MlflowClient(config["MLFLOW_HOST"])  # D
-    mlflow.set_tracking_uri(config["MLFLOW_HOST"])
-    for model in mlflow_client.search_model_versions(
-        f"name='{config['MLFLOW_MODEL_NAME']}'"
-    ):
-        if model.current_stage == config["MLFLOW_MODEL_STAGE"]:
-            model_run_id = model.run_id
-    mlflow.artifacts.download_artifacts(
-        f"runs:/{model_run_id}/column_list.pkl", dst_path="column_list"
-    )  # E
-    with open("column_list/column_list.pkl", "rb") as f:
-        col_list = pickle.load(f)
+    # Imported together with the model by scripts/download_model.py
+    col_list = income_clf_model.custom_objects["column_list"]  # E
     feature_store = DataStore(
         config["MINIO_HOST"],
         config["MINIO_ACCESS_KEY"],

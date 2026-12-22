@@ -11,29 +11,36 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 ### BentoML
 The two services pin different MLflow versions, so each one has its own dependency group. Only one group is installed in `.venv` at a time.
 
-To Run the BentoML service in local run the following commands
+`scripts/build_service.py` creates the Docker image of a service in one command. It
+1. imports the `Production` model and its `column_list.pkl` from MLflow into the local BentoML store,
+2. builds the bento,
+3. containerizes it, using the MLflow model version as the image tag.
+
+It needs Docker, MLflow and Minio, so run the MLflow and Minio port-forward commands below first.
 
 For the service without data drift detection
 ```
 cd bentoml
 uv sync
-uv run bentoml build -f bento/bentofile.yaml
+uv run --no-sync python scripts/build_service.py bento/bentofile.yaml
 ```
+This creates `income_classifier_service:v<mlflow_version>`.
+
 For the service with data drift detection
 ```
 cd bentoml
 uv sync --no-group service --group drift
-uv run --no-sync bentoml build -f bento/bentofile_with_drift.yaml
+uv run --no-sync python scripts/build_service.py bento/bentofile_with_drift.yaml
 ```
+This creates `income_classifier_service-drift:v<mlflow_version>`.
+
+The model and its column list are packaged in the image, so run the script again and redeploy after promoting a new model version in MLflow.
+
 The bento images install `requirements.txt` / `requirements_with_drift.txt`, which are exported from `uv.lock`. Don't edit them by hand: after changing dependencies in `pyproject.toml`, regenerate them by running
 ```
 uv lock
 uv export --no-hashes -o requirements.txt
 uv export --no-hashes --no-group service --group drift -o requirements_with_drift.txt
-```
-Once Bento is built please containerize it by running
-```
-uv run --no-sync bentoml containerize income_classifier_service:<tag_id>
 ```
 Before running the BentoML service locally please run the following port-forward commands
 ```
@@ -47,7 +54,7 @@ Also please validate the environment config in .env and production.env files. Th
 Can make the service available on local by running docker run command
 
 ```
-docker run --rm -p 3000:3000 income_classifier_service:<tag_id>
+docker run --rm -p 3000:3000 income_classifier_service:v<mlflow_version>
 ```
 **Before building Bento for Production please change the ENV variable in bentofile.yaml to production**
 
