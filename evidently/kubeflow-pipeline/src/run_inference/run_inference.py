@@ -45,8 +45,10 @@ def perform_inference(
 
     with open("column_list/column_list.pkl", "rb") as f:
         col_list = pickle.load(f)
+    # Keep every category: with few rows, drop_first would drop the user's own value.
+    # reindex removes the categories that were dropped in training.
     input_data_df = pd.get_dummies(
-        input_data_df, drop_first=True, sparse=False, dtype=float
+        input_data_df, drop_first=False, sparse=False, dtype=float
     )
     input_data_df = input_data_df.reindex(columns=col_list, fill_value=0)
 
