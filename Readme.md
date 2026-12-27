@@ -54,8 +54,10 @@ Also please validate the environment config in .env and production.env files. Th
 Can make the service available on local by running docker run command
 
 ```
-docker run --rm -p 3000:3000 income_classifier_service:v<mlflow_version>
+docker run --rm -p 3000:3000 -e BENTOML_API_WORKERS=1 income_classifier_service:v<mlflow_version>
 ```
+BentoML starts one API worker per CPU core by default. `BENTOML_API_WORKERS=1` keeps memory use low, which is enough for local testing.
+
 **Before building Bento for Production please change the ENV variable in bentofile.yaml to production**
 
 ### Yatai
