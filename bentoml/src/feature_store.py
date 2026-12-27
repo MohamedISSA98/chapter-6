@@ -11,6 +11,14 @@ import tempfile
 import yaml
 
 
+def get_redis_password() -> str:
+    # Kept out of the .env files, which are committed and copied into the image
+    password = os.getenv("FEAST_REDIS_PASSWORD")
+    if not password:
+        raise RuntimeError("Set the FEAST_REDIS_PASSWORD environment variable")
+    return password
+
+
 class DataStore:
     def __init__(
         self,
