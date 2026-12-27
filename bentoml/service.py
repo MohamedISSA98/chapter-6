@@ -19,7 +19,7 @@ svc = bentoml.Service(
 
 @svc.on_startup
 async def initialise(context: bentoml.Context):
-    from src.feature_store import DataStore
+    from src.feature_store import DataStore, get_redis_password
 
     config = dotenv_values(ENV_FILE_NAME)  # C
     os.environ["FEAST_S3_ENDPOINT_URL"] = config["FEAST_S3_ENDPOINT_URL"]
@@ -35,7 +35,7 @@ async def initialise(context: bentoml.Context):
         config["FEATURE_REGSITRY_FILE_NAME"],
         config["FEAST_S3_ENDPOINT_URL"],
         config["FEAST_REDIS_HOST"],
-        config["FEAST_REDIS_PASSWORD"],
+        get_redis_password(),
     )  # F
     context.state["store"] = feature_store.init_feature_store()  # G
     context.state["col_list"] = col_list

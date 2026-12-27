@@ -51,10 +51,19 @@ kubectl port-forward svc/evidently-service-internal 8000:8000 -n evidently # For
 ```
 Also please validate the environment config in .env and production.env files. They should have the correct values for the environment/configuration variables. Especially Redis/Minio/MLFlow/Feast/Evidently.
 
-Can make the service available on local by running docker run command
+The Redis password is not in these files. The service reads it from the `FEAST_REDIS_PASSWORD` environment variable and does not start without it. Take it from the secret created by the Redis chart (PowerShell)
+```
+$env:FEAST_REDIS_PASSWORD = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((kubectl get secret redis-deployment -n redis -o jsonpath="{.data.redis-password}")))
+```
+or in bash
+```
+export FEAST_REDIS_PASSWORD=$(kubectl get secret redis-deployment -n redis -o jsonpath="{.data.redis-password}" | base64 -d)
+```
+
+Can make the service available on local by running docker run command. `-e FEAST_REDIS_PASSWORD` without a value passes the variable set above
 
 ```
-docker run --rm -p 3000:3000 -e BENTOML_API_WORKERS=1 income_classifier_service:v<mlflow_version>
+docker run --rm -p 3000:3000 -e BENTOML_API_WORKERS=1 -e FEAST_REDIS_PASSWORD income_classifier_service:v<mlflow_version>
 ```
 BentoML starts one API worker per CPU core by default. `BENTOML_API_WORKERS=1` keeps memory use low, which is enough for local testing.
 
