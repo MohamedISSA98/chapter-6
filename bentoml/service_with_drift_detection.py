@@ -10,6 +10,7 @@ from dotenv import dotenv_values
 import os
 from minio import Minio
 import json
+import tempfile
 import pandas as pd
 from evidently.ui.remote import RemoteWorkspace
 from evidently_reports import data_drift_report
@@ -89,7 +90,10 @@ async def initialise(context: bentoml.Context):
 
     bucket_name = dataset_source.split("/")[0]
     object_name = "/".join(dataset_source.split("/")[1:])
-    file_path = object_name.split("/")[-1]
+    # Own folder per API worker, so they don't overwrite each other's file
+    file_path = os.path.join(
+        tempfile.mkdtemp(prefix="reference-"), object_name.split("/")[-1]
+    )
     print(bucket_name, object_name, file_path)
 
     download_file_from_minio(

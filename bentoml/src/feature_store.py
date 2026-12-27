@@ -7,6 +7,7 @@ from feast import FeatureStore
 from feast.repo_config import FeastConfigError
 from pydantic import ValidationError
 import os
+import tempfile
 import yaml
 
 
@@ -39,8 +40,11 @@ class DataStore:
             secret_key=self.secret_key,
             secure=False,
         )
-        client.fget_object(self.bucket_name, self.file_name, "feature_store.yaml")
-        config_path = Path("./") / "feature_store.yaml"
+        # BentoML starts several API workers at once. Each one needs its own folder,
+        # or they overwrite and delete each other's file.
+        repo_path = Path(tempfile.mkdtemp(prefix="feast-"))
+        config_path = repo_path / "feature_store.yaml"
+        client.fget_object(self.bucket_name, self.file_name, str(config_path))
         with open(config_path, "r") as file:
             feast_config = yaml.safe_load(file)
         feast_config["online_store"][
@@ -53,7 +57,7 @@ class DataStore:
             os.environ["AWS_ACCESS_KEY_ID"] = self.access_key
             os.environ["AWS_SECRET_ACCESS_KEY"] = self.secret_key
             os.environ["FEAST_S3_ENDPOINT_URL"] = self.boto_endpoint_url
-            store = FeatureStore(repo_path=".", fs_yaml_file=config_path)
+            store = FeatureStore(repo_path=str(repo_path), fs_yaml_file=config_path)
         except ValidationError as e:
             raise FeastConfigError(e, config_path)
         return store
